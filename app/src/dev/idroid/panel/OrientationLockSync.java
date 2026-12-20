@@ -291,7 +291,10 @@ final class OrientationLockSync {
                 if (!current(seq, state)) return;
                 send = started;
             }
-            if (send) Installer.setOrientationLocked(app, device, false);  // its echo is not the lock's
+            if (send) {
+                boolean ok = Installer.setOrientationLocked(app, device, false);  // its echo is not the lock's
+                Log.i(TAG, "orientation sync preliminary-unlock result=" + ok);
+            }
         }
         if (decision.resyncFirst) {
             boolean send;
