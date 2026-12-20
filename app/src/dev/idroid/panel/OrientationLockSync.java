@@ -178,7 +178,7 @@ final class OrientationLockSync {
             }
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "boot", guestReport);
     }
 
     void onHomeReady() {
@@ -199,7 +199,7 @@ final class OrientationLockSync {
             decision = state.onHomeReady(settled, now);
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "home-ready", -1);
     }
 
     /** The panel has re-sent its orientation to SpringBoard (main thread). */
@@ -214,7 +214,7 @@ final class OrientationLockSync {
             decision = state.onOrientationSettled(now);
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "orientation-settled", -1);
     }
 
     private void onAndroidSettingChanged() {
@@ -230,7 +230,7 @@ final class OrientationLockSync {
             decision = state.onAndroidChanged(androidLocked, settled, now);
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "android-setting", androidLocked ? 1 : 0);
     }
 
     private void onGuestFileChanged() {
@@ -246,7 +246,7 @@ final class OrientationLockSync {
             decision = state.onGuestReport(guestReport == 1, now);
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "guest-report", guestReport);
     }
 
     /** The echo window of a push ended: whatever iOS last said, without waiting for another report. */
@@ -262,7 +262,7 @@ final class OrientationLockSync {
             decision = state.onEchoWindowExpired(guestReport, now);
             seq = settleLocked(state, decision, now);
         }
-        applyDecision(state, decision, seq);
+        applyDecision(state, decision, seq, "reconcile", guestReport);
     }
 
     /**
@@ -280,7 +280,8 @@ final class OrientationLockSync {
 
     private void applyDecision(OrientationLockSyncState state,
                                OrientationLockSyncState.Decision decision,
-                               long seq) {
+                               long seq, String event, int guestReport) {
+        logDecision(event, state, decision, guestReport);
         listener.onRequestedOrientationChanged();
         if (!decision.shouldPush) return;
         if (decision.unlockFirst) {
@@ -315,6 +316,38 @@ final class OrientationLockSync {
         }
     }
 
+    private static String flag(int value) {
+        if (value == -1) return "unknown";
+        return value == 1 ? "locked" : "unlocked";
+    }
+
+    private static String modeName(int mode) {
+        switch (mode) {
+            case OrientationLockSyncState.MODE_FOLLOW_ANDROID: return "follow-android";
+            case OrientationLockSyncState.MODE_UNLOCKED_OVERRIDE: return "ios-unlocked";
+            case OrientationLockSyncState.MODE_LOCKED_PORTRAIT: return "locked-portrait";
+            case OrientationLockSyncState.MODE_LOCKED_CURRENT: return "locked-current";
+            default: return "unknown(" + mode + ")";
+        }
+    }
+
+    /** Records the inputs and resulting state needed to diagnose startup orientation reports. */
+    private void logDecision(String event, OrientationLockSyncState state,
+                             OrientationLockSyncState.Decision decision, int guestReport) {
+        Log.i(TAG, "orientation sync event=" + event
+                + " android=" + flag(state.androidLocked() ? 1 : 0)
+                + " guest=" + flag(guestReport)
+                + " effective=" + (state.effectiveLocked() ? "locked" : "unlocked")
+                + " activity=" + modeName(decision.activityMode)
+                + " pending=" + state.hasPendingPush()
+                + " syncedAndroid=" + flag(state.syncedAndroid())
+                + " push=" + (decision.shouldPush ? flag(decision.pushLocked ? 1 : 0) : "none")
+                + " delayMs=" + decision.pushDelayMs
+                + " unlockFirst=" + decision.unlockFirst
+                + " resyncFirst=" + decision.resyncFirst
+                + " deadlineMs=" + state.pendingDeadlineMs());
+    }
+
     private void sendPush(long seq, OrientationLockSyncState state, boolean locked) {
         synchronized (STATE_LOCK) {
             if (!current(seq, state) || !state.hasPendingPush()) return;
@@ -328,6 +361,7 @@ final class OrientationLockSync {
             scheduleReconcileLocked(state);
         }
         boolean ok = Installer.setOrientationLocked(app, device, locked);
+        Log.i(TAG, "orientation sync push=" + flag(locked ? 1 : 0) + " result=" + ok);
         if (!ok) {
             synchronized (STATE_LOCK) {
                 if (current(seq, state)) {
