@@ -176,9 +176,9 @@ final class OrientationLockSync {
                 syncedBoot = boot;
                 syncedDevice = device;
             }
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "boot", guestReport);
         }
-        applyDecision(state, decision, seq, "boot", guestReport);
+        applyDecision(state, decision, seq);
     }
 
     void onHomeReady() {
@@ -197,9 +197,9 @@ final class OrientationLockSync {
             }
             state = sharedState;
             decision = state.onHomeReady(settled, now);
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "home-ready", -1);
         }
-        applyDecision(state, decision, seq, "home-ready", -1);
+        applyDecision(state, decision, seq);
     }
 
     /** The panel has re-sent its orientation to SpringBoard (main thread). */
@@ -212,9 +212,9 @@ final class OrientationLockSync {
             if (!started || sharedState == null || syncedDevice != device) return;
             state = sharedState;
             decision = state.onOrientationSettled(now);
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "orientation-settled", -1);
         }
-        applyDecision(state, decision, seq, "orientation-settled", -1);
+        applyDecision(state, decision, seq);
     }
 
     private void onAndroidSettingChanged() {
@@ -228,9 +228,9 @@ final class OrientationLockSync {
             if (!started || sharedState == null || syncedDevice != device) return;
             state = sharedState;
             decision = state.onAndroidChanged(androidLocked, settled, now);
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "android-setting", -1);
         }
-        applyDecision(state, decision, seq, "android-setting", androidLocked ? 1 : 0);
+        applyDecision(state, decision, seq);
     }
 
     private void onGuestFileChanged() {
@@ -244,9 +244,9 @@ final class OrientationLockSync {
             if (!started || sharedState == null || syncedDevice != device) return;
             state = sharedState;
             decision = state.onGuestReport(guestReport == 1, now);
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "guest-report", guestReport);
         }
-        applyDecision(state, decision, seq, "guest-report", guestReport);
+        applyDecision(state, decision, seq);
     }
 
     /** The echo window of a push ended: whatever iOS last said, without waiting for another report. */
@@ -260,9 +260,9 @@ final class OrientationLockSync {
             reconcileTask = null;
             if (!started || sharedState != state) return;
             decision = state.onEchoWindowExpired(guestReport, now);
-            seq = settleLocked(state, decision, now);
+            seq = settleLocked(state, decision, now, "reconcile", guestReport);
         }
-        applyDecision(state, decision, seq, "reconcile", guestReport);
+        applyDecision(state, decision, seq);
     }
 
     /**
@@ -270,18 +270,19 @@ final class OrientationLockSync {
      * pending, the echo window's end is watched, and a confirmed setting is recorded. Returns
      * the sequence number the decision's push belongs to.
      */
-    private long settleLocked(OrientationLockSyncState state, OrientationLockSyncState.Decision decision, long now) {
+    private long settleLocked(OrientationLockSyncState state, OrientationLockSyncState.Decision decision, long now,
+                              String event, int guestReport) {
         if (decision.shouldPush || !state.hasPendingPush()) cancelPendingPushLocked();
         scheduleReconcileLocked(state);
         int synced = state.syncedAndroid();
         if (synced != -1 && synced != savedSynced && writeSynced(synced)) savedSynced = synced;
+        // Log while holding STATE_LOCK so the decision and state fields are one snapshot.
+        logDecision(event, state, decision, guestReport);
         return pushSeq;
     }
 
     private void applyDecision(OrientationLockSyncState state,
-                               OrientationLockSyncState.Decision decision,
-                               long seq, String event, int guestReport) {
-        logDecision(event, state, decision, guestReport);
+                               OrientationLockSyncState.Decision decision, long seq) {
         listener.onRequestedOrientationChanged();
         if (!decision.shouldPush) return;
         if (decision.unlockFirst) {
@@ -334,8 +335,7 @@ final class OrientationLockSync {
     /** Records the inputs and resulting state needed to diagnose startup orientation reports. */
     private void logDecision(String event, OrientationLockSyncState state,
                              OrientationLockSyncState.Decision decision, int guestReport) {
-        synchronized (STATE_LOCK) {
-            Log.i(TAG, "orientation sync event=" + event
+        Log.i(TAG, "orientation sync event=" + event
                     + " android=" + flag(state.androidLocked() ? 1 : 0)
                     + " guest=" + flag(guestReport)
                     + " effective=" + (state.effectiveLocked() ? "locked" : "unlocked")
@@ -346,8 +346,7 @@ final class OrientationLockSync {
                     + " delayMs=" + decision.pushDelayMs
                     + " unlockFirst=" + decision.unlockFirst
                     + " resyncFirst=" + decision.resyncFirst
-                    + " deadlineMs=" + state.pendingDeadlineMs());
-        }
+                + " deadlineMs=" + state.pendingDeadlineMs());
     }
 
     private void sendPush(long seq, OrientationLockSyncState state, boolean locked) {
