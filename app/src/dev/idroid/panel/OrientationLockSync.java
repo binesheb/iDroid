@@ -334,18 +334,20 @@ final class OrientationLockSync {
     /** Records the inputs and resulting state needed to diagnose startup orientation reports. */
     private void logDecision(String event, OrientationLockSyncState state,
                              OrientationLockSyncState.Decision decision, int guestReport) {
-        Log.i(TAG, "orientation sync event=" + event
-                + " android=" + flag(state.androidLocked() ? 1 : 0)
-                + " guest=" + flag(guestReport)
-                + " effective=" + (state.effectiveLocked() ? "locked" : "unlocked")
-                + " activity=" + modeName(decision.activityMode)
-                + " pending=" + state.hasPendingPush()
-                + " syncedAndroid=" + flag(state.syncedAndroid())
-                + " push=" + (decision.shouldPush ? flag(decision.pushLocked ? 1 : 0) : "none")
-                + " delayMs=" + decision.pushDelayMs
-                + " unlockFirst=" + decision.unlockFirst
-                + " resyncFirst=" + decision.resyncFirst
-                + " deadlineMs=" + state.pendingDeadlineMs());
+        synchronized (STATE_LOCK) {
+            Log.i(TAG, "orientation sync event=" + event
+                    + " android=" + flag(state.androidLocked() ? 1 : 0)
+                    + " guest=" + flag(guestReport)
+                    + " effective=" + (state.effectiveLocked() ? "locked" : "unlocked")
+                    + " activity=" + modeName(decision.activityMode)
+                    + " pending=" + state.hasPendingPush()
+                    + " syncedAndroid=" + flag(state.syncedAndroid())
+                    + " push=" + (decision.shouldPush ? flag(decision.pushLocked ? 1 : 0) : "none")
+                    + " delayMs=" + decision.pushDelayMs
+                    + " unlockFirst=" + decision.unlockFirst
+                    + " resyncFirst=" + decision.resyncFirst
+                    + " deadlineMs=" + state.pendingDeadlineMs());
+        }
     }
 
     private void sendPush(long seq, OrientationLockSyncState state, boolean locked) {
